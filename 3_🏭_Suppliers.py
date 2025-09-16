@@ -1,0 +1,68 @@
+\
+import streamlit as st
+import pandas as pd
+from db import get_engine, get_session, get_reflected_base
+from crud import CRUD
+from utils import to_df, notify_success, notify_error
+
+st.header("🏭 Suppliers")
+
+engine = get_engine()
+Base = get_reflected_base(engine)
+sess = get_session(engine)
+
+Supplier = Base.classes.suppliers
+crud = CRUD(sess, Supplier)
+
+st.subheader("List / Search")
+with st.form("search_sup", clear_on_submit=False):
+    name = st.text_input("Supplier Name (supports %)", "")
+    active = st.selectbox("Active?", ["Any", "1", "0"], 0)
+    limit = st.number_input("Limit", 1, 1000, 100)
+    submitted = st.form_submit_button("Search")
+    if submitted:
+        filters = {}
+        if name: filters["supplier_name"] = name
+        if active != "Any": filters["is_active"] = int(active)
+        rows = crud.list(limit=limit, filters=filters)
+        st.session_state["sup_rows"] = to_df(rows)
+
+df = st.session_state.get("sup_rows")
+if isinstance(df, pd.DataFrame) and not df.empty:
+    st.dataframe(df, use_container_width=True, hide_index=True)
+else:
+    st.info("Use Search to display suppliers.")
+
+st.divider()
+st.subheader("Create / Update / Delete")
+with st.form("sup_cud", clear_on_submit=True):
+    mode = st.selectbox("Action", ["Create", "Update", "Delete"])
+    supplier_id = st.number_input("Supplier ID (for Update/Delete)", min_value=0, step=1, value=0)
+    supplier_name = st.text_input("Name")
+    email = st.text_input("Email")
+    phone = st.text_input("Phone")
+    is_active = st.selectbox("Active?", [1,0], 0)
+    submitted = st.form_submit_button("Apply")
+    if submitted:
+        try:
+            if mode == "Create":
+                obj = crud.create({
+                    "supplier_name": supplier_name,
+                    "email": email or None,
+                    "phone": phone or None,
+                    "is_active": int(is_active)
+                })
+                notify_success(f"Created supplier_id={getattr(obj, 'supplier_id', None)}")
+            elif mode == "Update":
+                data = {}
+                if supplier_name: data["supplier_name"] = supplier_name
+                if email: data["email"] = email
+                if phone: data["phone"] = phone
+                data["is_active"] = int(is_active)
+                crud.update("supplier_id", supplier_id, data)
+                notify_success(f"Updated supplier_id={supplier_id}")
+            else:
+                crud.delete("supplier_id", supplier_id)
+                notify_success(f"Deleted supplier_id={supplier_id}")
+        except Exception as e:
+            notify_error(str(e))
